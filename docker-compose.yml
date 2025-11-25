@@ -1,0 +1,224 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Primary (Write)
+  postgres-primary:
+    image: postgres:15-alpine
+    container_name: postgres-primary
+    environment:
+      POSTGRES_DB: urlshortener
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password
+      POSTGRES_REPLICATION_MODE: master
+      POSTGRES_REPLICATION_USER: replicator
+      POSTGRES_REPLICATION_PASSWORD: replicator_password
+    volumes:
+      - postgres-primary-data:/var/lib/postgresql/data
+      - ./src/main/resources/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+      - ./init-replication.sql:/docker-entrypoint-initdb.d/02-init-replication.sql
+    command: |
+      bash -c "
+      docker-entrypoint.sh postgres &
+      PID=$!
+      # Wait for PG to start
+      until pg_isready -U admin -d urlshortener; do sleep 1; done
+      # Add replication rule to pg_hba.conf if not exists
+      if ! grep -q 'host replication replicator 0.0.0.0/0 md5' /var/lib/postgresql/data/pg_hba.conf; then
+        echo 'host replication replicator 0.0.0.0/0 md5' >> /var/lib/postgresql/data/pg_hba.conf
+        pg_ctl reload -D /var/lib/postgresql/data
+      fi
+      wait $PID
+      "
+    ports:
+      - "5432:5432"
+    networks:
+      - url-shortener-network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U admin -d urlshortener" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # PostgreSQL Replica 1 (Read)
+  postgres-replica-1:
+    image: postgres:15-alpine
+    container_name: postgres-replica-1
+    environment:
+      POSTGRES_PASSWORD: password
+    command: |
+      bash -c "
+      if [ ! -f /var/lib/postgresql/data/standby.signal ]; then
+        echo 'No standby.signal found. Wiping data to force re-sync...'
+        rm -rf /var/lib/postgresql/data/*
+      fi
+      if [ ! -s /var/lib/postgresql/data/PG_VERSION ]; then
+        echo 'Waiting for primary to be ready...'
+        until pg_isready -h postgres-primary -p 5432 -U admin; do sleep 2; done
+        echo 'Primary is ready. Starting base backup...'
+        PGPASSWORD=replicator_password pg_basebackup -h postgres-primary -D /var/lib/postgresql/data -U replicator -v -P --wal-method=stream -R
+        touch /var/lib/postgresql/data/standby.signal
+      fi
+      exec docker-entrypoint.sh postgres
+      "
+    ports:
+      - "5433:5432"
+    networks:
+      - url-shortener-network
+    depends_on:
+      - postgres-primary
+
+  # Redis Cluster Nodes
+  redis-node-1:
+    image: redis:7-alpine
+    container_name: redis-node-1
+    command: redis-server --port 6379 --cluster-enabled yes --cluster-config-file nodes.conf --cluster-node-timeout 5000 --appendonly yes
+    volumes:
+      - redis-data-1:/data
+    ports:
+      - "6379:6379"
+    networks:
+      - url-shortener-network
+
+  redis-node-2:
+    image: redis:7-alpine
+    container_name: redis-node-2
+    command: redis-server --port 6380 --cluster-enabled yes --cluster-config-file nodes.conf --cluster-node-timeout 5000 --appendonly yes
+    volumes:
+      - redis-data-2:/data
+    ports:
+      - "6380:6380"
+    networks:
+      - url-shortener-network
+
+  redis-node-3:
+    image: redis:7-alpine
+    container_name: redis-node-3
+    command: redis-server --port 6381 --cluster-enabled yes --cluster-config-file nodes.conf --cluster-node-timeout 5000 --appendonly yes
+    volumes:
+      - redis-data-3:/data
+    ports:
+      - "6381:6381"
+    networks:
+      - url-shortener-network
+
+  # Spring Boot Application Instances
+  app-1:
+    build: .
+    container_name: url-shortener-app-1
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_PRIMARY_HOST: postgres-primary
+      DB_PRIMARY_PORT: 5432
+      DB_REPLICA_HOST: postgres-replica-1
+      DB_REPLICA_PORT: 5432
+      DB_NAME: urlshortener
+      DB_USER: admin
+      DB_PASSWORD: password
+      REDIS_CLUSTER_NODES: redis-node-1:6379,redis-node-2:6380,redis-node-3:6381
+      WORKER_ID: 0
+      DATACENTER_ID: 0
+      BASE_URL: http://localhost
+    ports:
+      - "8080:8080"
+    networks:
+      - url-shortener-network
+    depends_on:
+      - postgres-primary
+      - redis-node-1
+      - redis-node-2
+      - redis-node-3
+    healthcheck:
+      test: [ "CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8080/actuator/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  app-2:
+    build: .
+    container_name: url-shortener-app-2
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_PRIMARY_HOST: postgres-primary
+      DB_PRIMARY_PORT: 5432
+      DB_REPLICA_HOST: postgres-replica-1
+      DB_REPLICA_PORT: 5432
+      DB_NAME: urlshortener
+      DB_USER: admin
+      DB_PASSWORD: password
+      REDIS_CLUSTER_NODES: redis-node-1:6379,redis-node-2:6380,redis-node-3:6381
+      WORKER_ID: 1
+      DATACENTER_ID: 0
+      BASE_URL: http://localhost
+    ports:
+      - "8081:8080"
+    networks:
+      - url-shortener-network
+    depends_on:
+      - postgres-primary
+      - redis-node-1
+      - redis-node-2
+      - redis-node-3
+    healthcheck:
+      test: [ "CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8080/actuator/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  app-3:
+    build: .
+    container_name: url-shortener-app-3
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_PRIMARY_HOST: postgres-primary
+      DB_PRIMARY_PORT: 5432
+      DB_REPLICA_HOST: postgres-replica-1
+      DB_REPLICA_PORT: 5432
+      DB_NAME: urlshortener
+      DB_USER: admin
+      DB_PASSWORD: password
+      REDIS_CLUSTER_NODES: redis-node-1:6379,redis-node-2:6380,redis-node-3:6381
+      WORKER_ID: 2
+      DATACENTER_ID: 0
+      BASE_URL: http://localhost
+    ports:
+      - "8082:8080"
+    networks:
+      - url-shortener-network
+    depends_on:
+      - postgres-primary
+      - redis-node-1
+      - redis-node-2
+      - redis-node-3
+    healthcheck:
+      test: [ "CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8080/actuator/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Nginx Load Balancer
+  nginx:
+    image: nginx:alpine
+    container_name: nginx-lb
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "80:80"
+    networks:
+      - url-shortener-network
+    depends_on:
+      - app-1
+      - app-2
+      - app-3
+
+networks:
+  url-shortener-network:
+    driver: bridge
+
+volumes:
+  postgres-primary-data:
+  redis-data-1:
+  redis-data-2:
+  redis-data-3:

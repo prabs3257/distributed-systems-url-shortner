@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>URL Shortener - Distributed System</title>
+    <link rel="stylesheet" href="styles.css?v=1.1">
+</head>
+
+<body>
+    <div class="container">
+        <h1>⚡ URL Shortener</h1>
+        <p class="subtitle">Powered by Distributed Spring Boot System</p>
+
+        <div class="card">
+            <div class="tabs">
+                <button class="tab-btn active" onclick="switchTab('shorten')">Shorten URL</button>
+                <button class="tab-btn" onclick="switchTab('stats')">Check Stats</button>
+            </div>
+
+            <div id="shortenPanel">
+                <form id="shortenForm">
+                    <div class="form-group">
+                        <label for="url">Enter Long URL</label>
+                        <input type="url" id="url" name="url" placeholder="https://example.com/very/long/url" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="customAlias">Custom Alias (Optional)</label>
+                        <input type="text" id="customAlias" name="customAlias" placeholder="my-link"
+                            pattern="[a-zA-Z0-9-_]+">
+                        <small>Only alphanumeric characters, hyphens, and underscores</small>
+                    </div>
+
+                    <button type="submit" class="btn-primary" id="submitBtn">
+                        <span class="btn-text">Shorten URL</span>
+                        <span class="btn-loader hidden">⏳</span>
+                    </button>
+                </form>
+            </div>
+
+            <div id="statsPanel" class="hidden">
+                <form id="statsForm">
+                    <div class="form-group">
+                        <label for="statsShortCode">Enter Short Code</label>
+                        <input type="text" id="statsShortCode" name="shortCode" placeholder="e.g. 4ix6VmE" required>
+                    </div>
+
+                    <button type="submit" class="btn-primary" id="statsBtn">
+                        <span class="btn-text">Get Stats</span>
+                        <span class="btn-loader hidden">⏳</span>
+                    </button>
+                </form>
+
+                <div id="statsResult" class="result hidden">
+                    <h3>📊 URL Statistics</h3>
+                    <div class="stats-grid">
+                        <div class="stat-item">
+                            <span class="stat-label">Total Clicks</span>
+                            <span class="stat-value" id="statClicks">0</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">Created At</span>
+                            <span class="stat-value" id="statCreated">-</span>
+                        </div>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">Original URL:</span>
+                        <a id="statOriginalUrl" href="#" target="_blank" class="stat-link"></a>
+                    </div>
+                </div>
+            </div>
+
+            <div id="result" class="result hidden">
+                <h3>✅ Shortened Successfully!</h3>
+                <div class="short-url-container">
+                    <input type="text" id="shortUrl" readonly>
+                    <button onclick="copyToClipboard()" class="btn-copy">Copy</button>
+                </div>
+                <p class="stats">
+                    <span id="clicks">0 clicks</span>
+                </p>
+            </div>
+
+            <div id="error" class="error hidden"></div>
+        </div>
+
+        <div class="features">
+            <div class="feature">
+                <h4>🚀 Fast</h4>
+                <p>Redis cluster caching</p>
+            </div>
+            <div class="feature">
+                <h4>📊 Scalable</h4>
+                <p>Multiple app servers</p>
+            </div>
+            <div class="feature">
+                <h4>💾 Reliable</h4>
+                <p>Database replication</p>
+            </div>
+        </div>
+
+        <footer>
+            <p>Built with Base62 encoding | Snowflake ID generation | Token bucket rate limiting</p>
+        </footer>
+    </div>
+
+    <script src="app.js?v=1.1"></script>
+</body>
+
+</html>
