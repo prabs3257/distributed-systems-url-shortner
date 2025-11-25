@@ -154,6 +154,3 @@ mvn spring-boot:run
 - Kubernetes
 - Nginx
 
-## License
-
-MIT
